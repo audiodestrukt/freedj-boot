@@ -16,11 +16,31 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-FREEDJ3000=${FREEDJ3000:?set FREEDJ3000=/path/to/freedj-3000}
 VERSION=0.0.0-freedjboot
 [ "${1:-}" = "--version" ] && VERSION=$2
 
-[ -x out/cdjmenu ] || { echo "out/cdjmenu missing - run emu/build-aarch64.sh first" >&2; exit 1; }
+# ---- preflight: fail early with a clear message, not deep inside a build ------
+miss=0
+need() { command -v "$1" >/dev/null 2>&1 || { echo "MISSING: $1 - $2" >&2; miss=1; }; }
+
+: "${FREEDJ3000:=}"
+if [ -z "$FREEDJ3000" ]; then
+  echo "MISSING: \$FREEDJ3000 - set it to your freedj-3000 checkout (has tools/upd/updpack.py)" >&2; miss=1
+elif [ ! -f "$FREEDJ3000/tools/upd/updpack.py" ]; then
+  echo "MISSING: $FREEDJ3000/tools/upd/updpack.py - \$FREEDJ3000 is not a freedj-3000 checkout" >&2; miss=1
+fi
+need python3 "the ISO packer runs on python3"
+# updpack.py shells out to one of these on the host:
+if ! command -v genisoimage >/dev/null 2>&1 && ! command -v mkisofs >/dev/null 2>&1; then
+  echo "MISSING: genisoimage (or mkisofs) - apt install genisoimage / brew install cdrtools" >&2; miss=1
+fi
+if [ ! -s out/emu-rootfs.tar ]; then
+  # only needed when we have to build the rootfs ourselves
+  need docker "Docker must be running to build the emu rootfs (arm64); 'open -a Docker'"
+  docker info >/dev/null 2>&1 || { echo "MISSING: a running Docker daemon - start Docker Desktop" >&2; miss=1; }
+fi
+[ -x out/cdjmenu ] || { echo "MISSING: out/cdjmenu - run emu/build-aarch64.sh first" >&2; miss=1; }
+[ "$miss" = 0 ] || { echo "preflight failed; fix the above and re-run." >&2; exit 1; }
 
 ROOTFS=out/emu-rootfs.tar
 if [ ! -s "$ROOTFS" ]; then
